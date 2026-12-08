@@ -1,31 +1,50 @@
-version: '3.9'
-
 services:
 
   postgres:
-    image: postgres:16
+    image: postgis/postgis:16-3.5
     container_name: fuelprice-db
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: fuelprice
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: ${POSTGRES_DB:-fuelprice}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   app:
     build: .
     container_name: fuelprice-api
+    restart: unless-stopped
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fuelprice
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: 1234
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-fuelprice}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      FUEL_IMPORT_API_KEY: ${FUEL_IMPORT_API_KEY:-}
+      FUEL_IMPORT_ON_STARTUP: ${FUEL_IMPORT_ON_STARTUP:-true}
+      FUEL_SCHEDULE_ENABLED: ${FUEL_SCHEDULE_ENABLED:-true}
+      FUEL_STATION_SCOPE: ${FUEL_STATION_SCOPE:-}
+      FUEL_CORS_ORIGINS: ${FUEL_CORS_ORIGINS:-http://localhost:*,http://127.0.0.1:*}
+    volumes:
+      - anp_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
 
 volumes:
   postgres_data:
+  anp_data:
